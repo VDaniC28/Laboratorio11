@@ -1,0 +1,170 @@
+{
+  "name": "Phishing URLcorregido",
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "phishing-analysis",
+        "options": {}
+      },
+      "id": "0628d464-8ce2-462c-b052-82d1f9c60e29",
+      "name": "Webhook Trigger",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 1.1,
+      "position": [
+        0,
+        0
+      ],
+      "webhookId": "c16b7fdf-ac73-4980-a3a8-59ae38f0209c"
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": false,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "1",
+              "leftValue": "={{ $json.body.type || 'single' }}",
+              "rightValue": "single",
+              "operator": {
+                "type": "string",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "93920b78-3f87-4113-b039-abdde490c63f",
+      "name": "If Single URL",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.1,
+      "position": [
+        224,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "functionCode": "// Extraer características de la URL\nconst url = $input.first().json.body.url;\n\n// Validar que url existe\nif (!url) {\n  throw new Error('URL is required');\n}\n\n// Características para análisis\nconst features = {\n  url_length: url.length,\n  has_at_symbol: url.includes('@'),\n  has_dash: url.includes('-'),\n  has_ip: /\\d{1,3}\\.\\d{1,3}\\.\\d{1,3}\\.\\d{1,3}/.test(url),\n  subdomains_count: (url.match(/\\./g) || []).length - 1,\n  has_https: url.startsWith('https'),\n  suspicious_tld: !url.match(/\\.(com|org|net|edu|gov|lat)$/i),\n  suspicious_keywords: /(login|verify|account|update|secure|bank|paypal)/i.test(url)\n};\n\n// Calcular score de phishing (0-1)\nlet score = 0;\n\nif (features.url_length > 75) score += 0.2;\nif (features.has_at_symbol) score += 0.3;\nif (features.has_ip) score += 0.25;\nif (features.subdomains_count > 2) score += 0.15;\nif (!features.has_https) score += 0.1;\nif (features.suspicious_tld) score += 0.2;\nif (features.suspicious_keywords) score += 0.15;\n\n// Asegurar que el score esté entre 0 y 1\nscore = Math.min(Math.max(score, 0), 1);\n\n// Determinar nivel de riesgo\nlet risk_level = 'LOW';\nif (score >= 0.7) risk_level = 'CRITICAL';\nelse if (score >= 0.5) risk_level = 'HIGH';\nelse if (score >= 0.3) risk_level = 'MEDIUM';\n\n// Preparar respuesta para el webhook\nconst response = {\n  url: url,\n  phishing_score: parseFloat(score.toFixed(2)),\n  is_phishing: score > 0.5,\n  risk_level: risk_level,\n  features: features,\n  analysis_id: $input.first().json.body.analysis_id || null,\n  timestamp: new Date().toISOString(),\n  analysis_method: \"n8n\"\n};\n\nreturn [{ json: response }];"
+      },
+      "id": "f82ad7c0-4572-484d-b271-2aa74832e928",
+      "name": "Analyze URL Features",
+      "type": "n8n-nodes-base.function",
+      "typeVersion": 1,
+      "position": [
+        448,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "functionCode": "// Procesar múltiples URLs\nconst urls = $input.first().json.body.urls;\nconst batchId = $input.first().json.body.batch_id;\n\n// Validar que urls existe y es un array\nif (!urls || !Array.isArray(urls)) {\n  throw new Error('URLs array is required');\n}\n\nconst results = [];\n\nfor (const url of urls) {\n  // Mismo análisis que para URL individual\n  const features = {\n    url_length: url.length,\n    has_at_symbol: url.includes('@'),\n    has_dash: url.includes('-'),\n    has_ip: /\\d{1,3}\\.\\d{1,3}\\.\\d{1,3}\\.\\d{1,3}/.test(url),\n    subdomains_count: (url.match(/\\./g) || []).length - 1,\n    has_https: url.startsWith('https'),\n    suspicious_tld: !url.match(/\\.(com|org|net|edu|gov|lat)$/i),\n    suspicious_keywords: /(login|verify|account|update|secure|bank|paypal)/i.test(url)\n  };\n\n  let score = 0;\n  \n  if (features.url_length > 75) score += 0.2;\n  if (features.has_at_symbol) score += 0.3;\n  if (features.has_ip) score += 0.25;\n  if (features.subdomains_count > 2) score += 0.15;\n  if (!features.has_https) score += 0.1;\n  if (features.suspicious_tld) score += 0.2;\n  if (features.suspicious_keywords) score += 0.15;\n\n  score = Math.min(Math.max(score, 0), 1);\n\n  let risk_level = 'LOW';\n  if (score >= 0.7) risk_level = 'CRITICAL';\n  else if (score >= 0.5) risk_level = 'HIGH';\n  else if (score >= 0.3) risk_level = 'MEDIUM';\n\n  results.push({\n    url: url,\n    phishing_score: parseFloat(score.toFixed(2)),\n    is_phishing: score > 0.5,\n    risk_level: risk_level,\n    features: features,\n    batch_id: batchId\n  });\n}\n\nreturn [{\n  json: {\n    batch_results: results,\n    batch_id: batchId,\n    total_processed: results.length,\n    phishing_count: results.filter(r => r.is_phishing).length\n  }\n}];"
+      },
+      "id": "d83249ff-f8df-4eb7-a677-9e5401d7db8e",
+      "name": "Process Batch URLs",
+      "type": "n8n-nodes-base.function",
+      "typeVersion": 1,
+      "position": [
+        448,
+        208
+      ]
+    },
+    {
+      "parameters": {
+        "options": {}
+      },
+      "id": "e9cc2e25-62fa-4a4a-a3ef-ae58358c3cfa",
+      "name": "Respond Single Result",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [
+        640,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "options": {}
+      },
+      "id": "4e1843c1-3ba2-40b8-86ca-3beb1b432738",
+      "name": "Respond Batch Results",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [
+        640,
+        208
+      ]
+    }
+  ],
+  "pinData": {},
+  "connections": {
+    "Webhook Trigger": {
+      "main": [
+        [
+          {
+            "node": "If Single URL",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "If Single URL": {
+      "main": [
+        [
+          {
+            "node": "Analyze URL Features",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Process Batch URLs",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Analyze URL Features": {
+      "main": [
+        [
+          {
+            "node": "Respond Single Result",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Process Batch URLs": {
+      "main": [
+        [
+          {
+            "node": "Respond Batch Results",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "versionId": "3716c84e-24fe-48ed-9d4a-65c69d60217c",
+  "meta": {
+    "instanceId": "ac64a9837fce5e0e43f9b5fe524c1f6577c0dee280245c221da168553266f63e"
+  },
+  "id": "Yv6Ws0YYEoKa6X6f",
+  "tags": []
+}

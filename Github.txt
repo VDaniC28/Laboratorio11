@@ -1,0 +1,6 @@
+git init
+git add .
+git commit -m "Inicialización del Laboratorio 11"
+git branch -M main
+git remote add origin https://github.com/VDaniC28/Laboratorio11.git
+git push -u origin main
